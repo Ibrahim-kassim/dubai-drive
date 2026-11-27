@@ -1,0 +1,5 @@
+_shots/
+.DS_Store
+shots.mjs
+shots.json
+test_play.mjs
