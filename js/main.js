@@ -186,12 +186,13 @@ const police = makePolice(G);
 const keys = {}, edge = {};
 const EDGE_KEYS = { KeyE: 'action', KeyF: 'hit', KeyT: 'talk', KeyQ: 'weapon', KeyN: 'night', KeyJ: 'shoot', Space: 'jump', KeyR: 'reload', KeyV: 'aimtoggle' };
 const locked = () => document.pointerLockElement === canvas;
+const lockMouse = () => { try { const r = canvas.requestPointerLock?.({ unadjustedMovement: true }); if (r && r.catch) r.catch(() => { try { canvas.requestPointerLock()?.catch?.(() => {}); } catch (e) {} }); } catch (e) {} };
 addEventListener('keydown', e => { if (!keys[e.code] && EDGE_KEYS[e.code]) edge[EDGE_KEYS[e.code]] = true; if (/^Digit[1-6]$/.test(e.code) && !keys[e.code]) edge.slot = +e.code.slice(5) - 1; keys[e.code] = true; startAudio();
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
 addEventListener('keyup', e => keys[e.code] = false);
 let dragging = false, lastX = 0, lastY = 0;
 addEventListener('pointerdown', e => { if (e.target.closest('#touch') || e.target.closest('#start')) return; startAudio();
-  if (!MOBILE && !REC && !locked() && e.button === 0) { canvas.requestPointerLock?.(); return; }
+  if (!MOBILE && !REC && !locked() && e.button === 0) { lockMouse(); return; }
   if (e.button === 0 && !MOBILE) { keys.Mouse0 = true; edge.shoot = true; } if (e.button === 2) keys.Mouse2 = true;
   dragging = true; lastX = e.clientX; lastY = e.clientY; });
 addEventListener('pointermove', e => {
@@ -477,7 +478,7 @@ window.GAME = {
   enter(car) { enterCar(car || starter); camInit = false; },
   step(I, dt = 1 / 30, cam) { update(I || {}, dt); render(dt, cam ? (p, l) => { p.set(cam.p[0], cam.p[1], cam.p[2]); l.set(cam.l[0], cam.l[1], cam.l[2]); } : null); return P; },
 };
-if (!REC) { const st = $('start'); const go = e => { st.style.display = 'none'; startAudio(); if (!MOBILE) canvas.requestPointerLock?.(); };
+if (!REC) { const st = $('start'); const go = e => { st.style.display = 'none'; startAudio(); if (!MOBILE) lockMouse(); };
   st.addEventListener('pointerdown', go); addEventListener('keydown', e => { if (st.style.display !== 'none') go(e); });
   let last = performance.now(); const loop = now => { const dt = Math.min(0.05, (now - last) / 1000); last = now; update(readInput(), dt); render(dt); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
 else $('start').style.display = 'none';
