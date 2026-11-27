@@ -1,9 +1,13 @@
 // The static world: sky, ground, roads, the tower (with lobby and top deck), city towers, the mall and its shops.
 import * as THREE from 'three';
+import { planDubai, buildDubai, COR } from './dubai.js';
 import { TAU, rand, LAKE_R, ISLAND_R, RING_R, RING_W, LANE, MED, BLVD, CROSS, WORLD, STUNT, TOWER_H, SPIRE_H, DECK_Y, DECK_R0, DECK_R1, MALL, INTERIOR_X } from './config.js';
 
 export function buildWorld(scene, renderer, MOBILE) {
-  const W = { NIGHTMATS: [], NIGHTONLY: [], towers: [], solids: [], doors: [], jets: [], rooms: {} };
+  const W = { NIGHTMATS: [], NIGHTONLY: [], towers: [], solids: [], doors: [], jets: [], rooms: {} }; planDubai(W);
+  // two lights shared by all the rooms: they move into the room you are in (few lights = fast shaders)
+  W.roomLights = [new THREE.PointLight('#fff', 0, 40, 1.6), new THREE.PointLight('#fff', 0, 30, 1.6)]; for (const l of W.roomLights) scene.add(l);
+  W.lightRoom = rm => { const [a, b] = W.roomLights; if (!rm) { a.intensity = b.intensity = 0; return; } a.color.set(rm.light); b.color.set(rm.light); a.position.set(rm.cx, rm.h - 0.6, rm.cz); b.position.set(rm.cx + rm.w / 4, rm.h - 0.6, rm.cz - rm.d / 4); a.distance = Math.max(rm.w, rm.d) * 1.6; b.distance = Math.max(rm.w, rm.d); const big = rm.w > 25; a.intensity = big ? 60 : 26; b.intensity = big ? 30 : 12; };
   const nightMat = (m, day, night) => { m.userData.day = day; m.userData.night = night; W.NIGHTMATS.push(m); return m; };
   const add = (o) => { scene.add(o); return o; };
 
@@ -135,25 +139,28 @@ export function buildWorld(scene, renderer, MOBILE) {
     W.mallFront = { x: x1 + 6, z0: z0 + 4, z1: z1 - 4 }; }
 
   // ---------- city towers (merged) + footprints ----------
-  const buckets = GLASS.map(() => []);
+  const buckets = GLASS.map(() => []), spires = [];
   const tower = (x, z, w, d, h, mi, round) => {
     const g = round ? new THREE.CylinderGeometry(w / 2, w / 2, h, 24, 1) : new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv, ou = Math.floor(rand() * 8) / 8, ov = Math.floor(rand() * 6) / 26;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (round ? w * 3.14 : Math.max(w, d)) / 30 + ou, uv.getY(i) * h / 90 + ov);
-    buckets[mi].push(place(g, x, h / 2, z)); W.towers.push(round ? { x, z, r: w / 2 + 0.6, h, kind: 'tower' } : { x, z, hw: w / 2 + 0.6, hd: d / 2 + 0.6, h, kind: 'tower' }); };
+    buckets[mi].push(place(g, x, h / 2, z));
+    const top = rand(); if (top < 0.3 && !round) { const g2 = new THREE.BoxGeometry(w * 0.68, h * 0.07, d * 0.68), u2 = g2.attributes.uv; for (let i = 0; i < u2.count; i++) u2.setXY(i, u2.getX(i) * w / 40 + ou, u2.getY(i) * h / 1200 + ov); buckets[mi].push(place(g2, x, h * 1.035, z)); if (rand() < 0.6) spires.push(place(new THREE.CylinderGeometry(0.35, 1.3, h * 0.2, 6), x, h * 1.07 + h * 0.1, z)); }
+    else if (top < 0.48) spires.push(place(new THREE.CylinderGeometry(0.3, 1.1, h * 0.16, 6), x + (round ? 0 : w * 0.2), h + h * 0.08, z));
+    W.towers.push(round ? { x, z, r: w / 2 + 0.6, h, kind: 'tower' } : { x, z, hw: w / 2 + 0.6, hd: d / 2 + 0.6, h, kind: 'tower' }); };
   const inMall = (x, z, r) => x > MALL.x0 - 40 - r && x < MALL.x1 + 70 + r && z > MALL.z0 - 40 - r && z < MALL.z1 + 40 + r;
-  const occupied = (x, z, r) => Math.hypot(x, z) < RING_R + 70 + r || Math.abs(x) < BLVD.w / 2 + 16 + r || Math.abs(z) < CROSS.w / 2 + 14 + r || inMall(x, z, r);
+  const occupied = (x, z, r) => W.isReserved(x, z, r) || Math.hypot(x, z) < RING_R + 70 + r || Math.abs(x) < BLVD.w / 2 + 16 + r || Math.abs(z) < CROSS.w / 2 + 14 + r || inMall(x, z, r);
   for (let k = 0; k < 520; k++) { const ang = rand() * TAU, dist = 300 + Math.pow(rand(), 1.3) * 1100, x = Math.cos(ang) * dist, z = Math.sin(ang) * dist, w = 26 + rand() * 30, d = 26 + rand() * 30;
     if (occupied(x, z, Math.max(w, d) / 2)) continue; const near = Math.exp(-((dist - 300) ** 2) / (2 * 420 * 420)); tower(x, z, w, d, 40 + rand() * 90 + near * (rand() * 260), rand() * GLASS.length | 0, rand() < 0.18); }
-  for (const s of [-1, 1]) for (let z = -880; z < 880; z += 52 + rand() * 30) { if (Math.abs(z) < RING_R + 90) continue; const w = 30 + rand() * 18; tower(s * (BLVD.w / 2 + 26 + w / 2 + rand() * 10), z, w, w * (0.8 + rand() * 0.4), 110 + rand() * 230, rand() * GLASS.length | 0, rand() < 0.15); }
-  buckets.forEach((b, i) => b.length && merged(b, GLASS[i]));
+  for (const s of [-1, 1]) for (let z = -880; z < 880; z += 52 + rand() * 30) { if (Math.abs(z) < RING_R + 90) continue; const w = 30 + rand() * 18, x = s * (BLVD.w / 2 + 26 + w / 2 + rand() * 10), d = w * (0.8 + rand() * 0.4), h = 110 + rand() * 230, mi = rand() * GLASS.length | 0, rd = rand() < 0.15; if (W.isReserved(x, z, w / 2)) continue; tower(x, z, w, d, h, mi, rd); }
+  buckets.forEach((b, i) => b.length && merged(b, GLASS[i])); if (spires.length) merged(spires, metalM);
   { const duneMat = new THREE.MeshStandardMaterial({ color: '#c79a66', roughness: 1, flatShading: true });
-    for (let k = 0; k < 46; k++) { const a = k / 46 * TAU + rand() * 0.1, rr = 2300 + rand() * 600, hh = 50 + rand() * 90, m = add(new THREE.Mesh(new THREE.SphereGeometry(300 + rand() * 260, 10, 6, 0, TAU, 0, Math.PI / 2), duneMat)); m.scale.y = hh / 300; m.position.set(Math.cos(a) * rr, -2, Math.sin(a) * rr); } }
+    for (let k = 0; k < 46; k++) { const a = k / 46 * TAU + rand() * 0.1, rr = 2300 + rand() * 600, hh = 50 + rand() * 90, m = add(new THREE.Mesh(new THREE.SphereGeometry(300 + rand() * 260, 10, 6, 0, TAU, 0, Math.PI / 2), duneMat)); m.scale.y = hh / 300; m.position.set(Math.cos(a) * rr, -2, Math.sin(a) * rr); if (m.position.z > 500) m.visible = false; } }
 
   // ---------- palms + street lights ----------
   const tm = new THREE.Matrix4(), tq = new THREE.Quaternion(), tv = new THREE.Vector3(), ts = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   W.palms = { list: [] };
   { const pts = [];
-    for (let z = BLVD.z0 + 10; z < BLVD.z1; z += 18) if (Math.abs(z) > RING_R + RING_W) pts.push([0, z, 0.9 + rand() * 0.25]);
+    pts.push(...W.extraPalms);
     for (let k = 0; k < 64; k++) { const a = k / 64 * TAU; if (Math.abs(a - Math.PI * 1.5) > 0.08) pts.push([Math.cos(a) * (LAKE_R + 14), Math.sin(a) * (LAKE_R + 14), 0.9 + rand() * 0.3]); pts.push([Math.cos(a + 0.05) * (RING_R + RING_W / 2 + 12), Math.sin(a + 0.05) * (RING_R + RING_W / 2 + 12), 0.9 + rand() * 0.3]); }
     for (const s of [-1, 1]) for (let x = CROSS.x0; x < CROSS.x1; x += 24) if (Math.abs(x) > RING_R + RING_W && (x < STUNT.x0 - 8 || x > STUNT.x3 + 8)) pts.push([x, s * (CROSS.w / 2 + 7.5), 0.85 + rand() * 0.3]);
     for (let z = MALL.z0 - 10; z <= MALL.z1 + 10; z += 16) pts.push([MALL.x1 + 22, z, 0.9 + rand() * 0.2]);
@@ -168,6 +175,7 @@ export function buildWorld(scene, renderer, MOBILE) {
     trunks.castShadow = fronds.castShadow = true; scene.add(trunks, fronds); W.palms.trunks = trunks; W.palms.fronds = fronds; }
   { const pts = [];
     for (const s of [-1, 1]) for (let z = BLVD.z0; z < BLVD.z1; z += 30) if (Math.abs(z) > RING_R + RING_W + 6) pts.push([s * (BLVD.w / 2 + 1.5), z, s > 0 ? -Math.PI / 2 : Math.PI / 2]);
+    pts.push(...W.extraLamps);
     for (let k = 0; k < 56; k++) { const a = k / 56 * TAU; pts.push([Math.cos(a) * (RING_R + RING_W / 2 + 1.5), Math.sin(a) * (RING_R + RING_W / 2 + 1.5), -a + Math.PI]); }
     const poleGeo = new THREE.CylinderGeometry(0.12, 0.17, 10, 6); poleGeo.translate(0, 5, 0); const headGeo = new THREE.BoxGeometry(0.5, 0.18, 1.8); headGeo.translate(0, 9.9, 1.0);
     const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: '#cfd3d8', metalness: 0.7, roughness: 0.35 }), pts.length), heads = new THREE.InstancedMesh(headGeo, nightMat(new THREE.MeshStandardMaterial({ color: '#dcdcdc', emissive: new THREE.Color(1, 0.72, 0.4) }), 0, 3), pts.length);
@@ -193,10 +201,8 @@ export function buildWorld(scene, renderer, MOBILE) {
     const fl = add(new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.35, metalness: 0.15 }))); fl.rotation.x = -Math.PI / 2; fl.position.set(cx, 0.02, cz); fl.receiveShadow = true;
     const ce = add(new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ color: '#f4efe6', roughness: 0.9, side: THREE.DoubleSide }))); ce.rotation.x = Math.PI / 2; ce.position.set(cx, h, cz);
     for (const [ww, dd, x, z] of [[w, 0.3, cx, cz - d / 2], [w, 0.3, cx, cz + d / 2], [0.3, d, cx - w / 2, cz], [0.3, d, cx + w / 2, cz]]) box(ww, h, dd, wallM, x, h / 2, z, 0, false);
-    const pl = new THREE.PointLight(light, 60, Math.max(w, d) * 1.6, 1.6); pl.position.set(cx, h - 0.6, cz); scene.add(pl);
-    const pl2 = new THREE.PointLight(light, 30, Math.max(w, d), 1.6); pl2.position.set(cx + w / 4, h - 0.6, cz - d / 4); scene.add(pl2);
     for (let k = 0; k < 6; k++) { const lamp = add(new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.06, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.8, 2.4), toneMapped: false }))); lamp.position.set(cx - w / 2 + w * (k % 3 + 0.5) / 3, h - 0.04, cz - d / 4 + d / 2 * (k / 3 | 0)); }
-    W.rooms[id] = { cx, cz, h, x0: cx - w / 2 + 0.6, x1: cx + w / 2 - 0.6, z0: cz - d / 2 + 0.6, z1: cz + d / 2 - 0.6 };
+    W.rooms[id] = { cx, cz, h, w, d, light, x0: cx - w / 2 + 0.6, x1: cx + w / 2 - 0.6, z0: cz - d / 2 + 0.6, z1: cz + d / 2 - 0.6 };
     return W.rooms[id];
   };
   const marble = tex(512, 512, (x, w, h) => { x.fillStyle = '#efe9df'; x.fillRect(0, 0, w, h); for (let k = 0; k < 60; k++) { x.strokeStyle = `rgba(150,140,125,${0.06 + rand() * 0.12})`; x.lineWidth = 1 + rand() * 2; x.beginPath(); let px = rand() * w, py = rand() * h; x.moveTo(px, py); for (let i = 0; i < 8; i++) { px += (rand() - 0.5) * 120; py += (rand() - 0.3) * 80; x.lineTo(px, py); } x.stroke(); }
@@ -240,22 +246,29 @@ export function buildWorld(scene, renderer, MOBILE) {
   W.exits = { outside_tower: { x: 0, z: -ISLAND_R - 4, yaw: Math.PI, y: 0 } };
   for (const d of W.doors) if (['cafe', 'fashion', 'phones'].includes(d.to)) W.exits['outside_' + d.to] = { x: MALL.x1 + 4.5, z: d.z, yaw: Math.PI / 2, y: 0 };
   W.deckSpawn = { x: 0, z: -DECK_R0 - 3.5, yaw: Math.PI, y: DECK_Y };
+  W.dubai = buildDubai(scene, W, { add, box, tex, sign, signTex, nightMat, merged, place, shopRoom, wood, marble, gold, tiles });
 
   // ---------- rules ----------
   const onBridge = (x, z) => x > W.bridge.x0 + 0.3 && x < W.bridge.x1 - 0.3 && z > W.bridge.z0 - 1 && z < W.bridge.z1;
   W.isRoad = (x, z) => { const d = Math.hypot(x, z); if (Math.abs(d - RING_R) < RING_W / 2) return true;
     if (d > RING_R - 4 && Math.abs(x) < BLVD.w / 2 && Math.abs(x) > MED / 2) return true; if (d > RING_R - 4 && Math.abs(z - CROSS.z) < CROSS.w / 2) return true; return false; };
   W.zoneAt = (x, y) => x > INTERIOR_X - 100 ? 'inside' : y > DECK_Y - 5 ? 'deck' : 'outside';
+  // a coarse grid over the footprints so collision checks only look at what is nearby
+  const GRID = 40, grid = new Map(), cellKey = (i, j) => i * 4096 + j;
+  W.buildGrid = () => { grid.clear(); for (const t of W.towers) { const ex = (t.r || Math.max(t.hw, t.hd)) + 4, i0 = Math.floor((t.x - ex) / GRID), i1 = Math.floor((t.x + ex) / GRID), j0 = Math.floor((t.z - ex) / GRID), j1 = Math.floor((t.z + ex) / GRID);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = cellKey(i, j); (grid.get(k) || grid.set(k, []).get(k)).push(t); } } };
+  const near = (x, z) => grid.get(cellKey(Math.floor(x / GRID), Math.floor(z / GRID))) || [];
   W.blocked = (x, z, r, y = 0, onFoot = false) => {
     const zone = W.zoneAt(x, y);
     if (zone === 'inside') { const rm = Object.values(W.rooms).find(q => x > q.x0 - 4 && x < q.x1 + 4 && z > q.z0 - 4 && z < q.z1 + 4); if (!rm || x < rm.x0 + r - 0.4 || x > rm.x1 - r + 0.4 || z < rm.z0 + r - 0.4 || z > rm.z1 - r + 0.4) return true; }
     else if (zone === 'deck') { const d = Math.hypot(x, z); return d < DECK_R0 + r || d > DECK_R1 - r; }
     else {
       if (Math.abs(x) > WORLD || Math.abs(z) > WORLD) return true;
+      if (z > COR.sea + 1 && y < 3) return true;                      // the sea
       const d = Math.hypot(x, z); if (d < LAKE_R + 0.6 + r && y < 2 && !(onFoot && onBridge(x, z))) return true;
       if (!onFoot && y < 0.4 && Math.abs(x) < MED / 2 + r && d > RING_R + RING_W / 2 - 2) return true;
       if (y < 0.7 && x > STUNT.x1 - r && x < STUNT.x2 + r && Math.abs(z - CROSS.z) < STUNT.bw + r) return true;
-      for (const t of W.towers) { if (t.dead) continue; if (t.r ? (Math.abs(x - t.x) < t.r + r + 30 && Math.hypot(x - t.x, z - t.z) < t.r + r) : Math.abs(x - t.x) < t.hw + r && Math.abs(z - t.z) < t.hd + r) return true; }
+      for (const t of near(x, z)) { if (t.dead) continue; if (t.r ? (Math.abs(x - t.x) < t.r + r + 30 && Math.hypot(x - t.x, z - t.z) < t.r + r) : Math.abs(x - t.x) < t.hw + r && Math.abs(z - t.z) < t.hd + r) return true; }
     }
     for (const s of W.solids) if (y >= s.y0 && y < s.y1 && x > s.x0 - r && x < s.x1 + r && z > s.z0 - r && z < s.z1 + r) return true;
     return false;
@@ -304,7 +317,8 @@ export function buildWorld(scene, renderer, MOBILE) {
       return best; }
     // ground and water
     if (d.y < 0) { const gy = 0.06, t = (gy - o.y) / d.y; if (t > 0 && t < best.t) { const x = o.x + d.x * t, z = o.z + d.z * t, r = Math.hypot(x, z);
-      if (r < LAKE_R && r > ISLAND_R - 2 && !(x > W.bridge.x0 && x < W.bridge.x1 && z > W.bridge.z0 && z < W.bridge.z1)) take((0.12 - o.y) / d.y, 'water', 0, 1, 0);
+      if (z > COR.sea) take((0.04 - o.y) / d.y, 'water', 0, 1, 0);
+      else if (r < LAKE_R && r > ISLAND_R - 2 && !(x > W.bridge.x0 && x < W.bridge.x1 && z > W.bridge.z0 && z < W.bridge.z1)) take((0.12 - o.y) / d.y, 'water', 0, 1, 0);
       else if (W.inPool(x, z)) take((0.35 - o.y) / d.y, 'water', 0, 1, 0);
       else take(t, W.isRoad(x, z) ? 'road' : (r < RING_R + 60 || (x > MALL.x1 && x < MALL.x1 + 60 && z > MALL.z0 - 20 && z < MALL.z1 + 20) || Math.abs(x) < BLVD.w / 2 + 6 || Math.abs(z - CROSS.z) < CROSS.w / 2 + 5) ? 'pave' : 'dirt', 0, 1, 0); } }
     // the tall tower: a tapering core with wings, close enough for bullets
@@ -317,5 +331,6 @@ export function buildWorld(scene, renderer, MOBILE) {
       else { if (Math.abs(o.x - f.x) > best.t + f.hw + 4 || Math.abs(o.z - f.z) > best.t + f.hd + 4) continue; const t = aabb(o, d, f.x - f.hw + 0.6, f.x + f.hw - 0.6, 0, h, f.z - f.hd + 0.6, f.z + f.hd - 0.6, best.t, box);
         if (t >= 0) take(t, 'glass', box.ax === 0 ? box.s : 0, box.ax === 1 ? box.s : 0, box.ax === 2 ? box.s : 0, f); } }
     return best; };
+  W.buildGrid();
   return W;
 }

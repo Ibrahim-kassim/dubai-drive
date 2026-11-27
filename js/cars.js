@@ -32,7 +32,6 @@ const BY_TYPE = {}; for (const [k, m] of Object.entries(MODELS)) (BY_TYPE[m.type
 const WHEEL = /wheel|^tire\d|^circle|^mesh[2-5]_model/i, PART = /hood|mirror|bag|spare|pipes/i;
 const TPL = {};
 
-const smokeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
 const burnt = new THREE.Color('#1b1a19');
 
 // ---------- loading: each model becomes a few merged meshes (paint, glass, lights, trim, texture) + 4 wheels + loose parts ----------
@@ -97,11 +96,12 @@ export function makeCar(scene, typeName, color) {
   const wheels = tpl.wheels.map(w => { const piv = new THREE.Group(); piv.position.copy(w.ctr); piv.rotation.order = 'YXZ';
     if (w.geo) { const m = new THREE.Mesh(w.geo, trim); m.castShadow = true; piv.add(m); } if (w.tgeo) { const m = new THREE.Mesh(w.tgeo, texMat(w.tmat)); m.castShadow = true; piv.add(m); } g.add(piv); return piv; });
   const lights = [{ mat: head, day: 0.15, night: 2.2, front: true }, { mat: tail, day: 0.25, night: 1.6, front: false }]; for (const l of lights) { LIGHTS.push(l); l.mat.emissiveIntensity = NIGHT ? l.night : l.day; }
-  const front = tpl.L / 2;
-  const puffs = []; for (let k = 0; k < 10; k++) { const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: '#777', transparent: true, opacity: 0, depthWrite: false })); p.position.set(0, 1.2, front - 0.8); body.add(p); puffs.push({ s: p, t: k / 10 }); }
-  const fire = new THREE.PointLight('#ff7a2a', 0, 9, 2); fire.position.set(0, 1.4, front - 0.8); body.add(fire);
+  const lamps = body.children.filter(m => m.material === head || m.material === tail);
   scene.add(g);
-  return { g, body, wheels, parts, dent, paint, glass, trim, lights, puffs, fire, type, model, name: M.name, T, roofY: tpl.roofY, paintColor: paintCol, health: 100, dead: false, deadT: 0, dmgFront: 0, dmgBack: 0, scene };
+  const C = { g, body, wheels, parts, dent, paint, glass, trim, lights, lamps, type, model, name: M.name, T, roofY: tpl.roofY, paintColor: paintCol, health: 100, dead: false, deadT: 0, dmgFront: 0, dmgBack: 0, scene, smokeT: 0, near: true };
+  // far away: no wheels or lamps to draw (they are tiny there)
+  C.lod = d => { const near = d < 170; if (near === C.near) return; C.near = near; for (const w of wheels) w.visible = near; for (const l of lamps) l.visible = near; };
+  return C;
 }
 
 // ---------- damage: push the body in around the hit, crack glass, break lights, knock parts off ----------
@@ -134,16 +134,18 @@ export function updateDebris(dt, floorAt) {
   for (const d of DEBRIS) { if (d.rest) continue; d.v.y -= 15 * dt; d.m.position.addScaledVector(d.v, dt); d.m.rotation.x += d.w.x * dt; d.m.rotation.y += d.w.y * dt; d.m.rotation.z += d.w.z * dt;
     const f = floorAt(d.m.position.x, d.m.position.z, d.m.position.y) + 0.06; if (d.m.position.y < f) { d.m.position.y = f; if (d.v.y < -1.5) { d.v.y *= -0.3; d.v.x *= 0.6; d.v.z *= 0.6; d.w.multiplyScalar(0.5); } else { d.rest = true; } } }
 }
-export function updateCarFx(C, dt, t) {
-  const h = Math.max(0, C.health), smoke = C.dead ? 1 : clamp((60 - h) / 50, 0, 1), fire = C.dead ? clamp(1 - C.deadT / 12, 0, 1) : clamp((18 - h) / 18, 0, 1);
-  if (smoke <= 0 && fire <= 0 && !C.smoking) return; C.smoking = smoke > 0 || fire > 0;
-  for (const p of C.puffs) { p.t += dt * (0.5 + fire * 0.6); if (p.t > 1) p.t -= 1;
-    p.s.position.set(Math.sin(p.t * 13 + p.s.id) * 0.25, 1.1 + p.t * (2 + fire * 2), C.T.L / 2 - 0.9 - p.t * 0.6); p.s.scale.setScalar(0.5 + p.t * (1.6 + fire));
-    p.s.material.opacity = smoke * (1 - p.t) * 0.55; p.s.material.color.set(fire > 0.2 && p.t < 0.3 ? '#ff8a3a' : smoke > 0.6 ? '#2e2e2e' : '#8a8a8a'); }
-  C.fire.intensity = fire * (18 + Math.sin(t * 20) * 6);
+// smoke from a hurt engine, fire when it is about to blow (particles from fx.js: one draw call for all cars)
+const _e = new THREE.Vector3();
+export function updateCarFx(C, dt, t, fx) {
+  const h = Math.max(0, C.health), smoke = C.dead ? clamp(1 - C.deadT / 40, 0, 1) : clamp((60 - h) / 50, 0, 1), fire = C.dead ? clamp(1 - C.deadT / 12, 0, 1) : clamp((18 - h) / 18, 0, 1);
+  C.fireK = fire; if (smoke <= 0 && fire <= 0) return; if (!C.near) return;
+  C.smokeT -= dt; if (C.smokeT > 0) return; C.smokeT = 0.09 - smoke * 0.04;
+  C.g.localToWorld(_e.set(0, 1.05, C.T.L / 2 - 0.9)); const dark = smoke > 0.6 ? 0.16 : 0.5;
+  fx.soft.spawn(_e.x, _e.y, _e.z, (Math.random() - 0.5) * 0.4, 1.2 + smoke, (Math.random() - 0.5) * 0.4, 0.5, 2.2 + smoke, dark, dark, dark, 0.32 + smoke * 0.25, -0.3, 0.4, 0.9 + fire);
+  if (fire > 0.1) fx.glow.spawn(_e.x + (Math.random() - 0.5) * 0.6, _e.y, _e.z + (Math.random() - 0.5) * 0.6, 0, 1.6, 0, 0.45 * fire + 0.2, 0.5, 1, 0.45, 0.12, 0.9, -1, 0.5, -0.4);
 }
 export function wreck(C) {
-  C.dead = true; C.health = 0; C.deadT = 0; C.smoking = true;
+  C.dead = true; C.health = 0; C.deadT = 0;
   for (const l of C.lights) { l.broken = true; l.mat.emissiveIntensity = 0; }
   C.paint.color.copy(burnt); C.paint.clearcoat = 0; C.paint.roughness = 1; C.paint.metalness = 0.2; C.glass.color.set('#0c0c0c'); C.glass.roughness = 1; C.trim.color.set('#2a2826');
   C.body.traverse(o => { if (o.isMesh && o.material.map) { o.material.color.set('#2a2624'); o.material.roughness = 1; } });

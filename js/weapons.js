@@ -64,7 +64,7 @@ export function makeArsenal(G) {
     const o2 = _t.copy(o).addScaledVector(d, tMin), hit = W.raycast(o2, d, tMax - tMin); hit.t += tMin; hit.car = null; hit.npc = null; hit.player = false;
     for (const car of G.cars) { if (car === skip || !car.C.g.visible && Math.hypot(car.x - o.x, car.z - o.z) > 60) continue; if (Math.abs(car.x - o.x) > hit.t + 4 || Math.abs(car.z - o.z) > hit.t + 4) continue;
       const r = rayCar(o2, d, car, hit.t - tMin); if (r) { hit.t = r.t + tMin; hit.kind = r.glass ? 'carglass' : 'car'; hit.n.copy(r.n); hit.car = car; hit.local = r.local; } }
-    for (const n of G.npcs) { if (n === skip || n.state === 'down' || n.state === 'getup' || Math.abs(n.x - o.x) > hit.t + 2 || Math.abs(n.z - o.z) > hit.t + 2) continue;
+    for (const n of G.npcs) { if (n === skip || n.state === 'down' || n.state === 'getup' || n.state === 'dead' || Math.abs(n.x - o.x) > hit.t + 2 || Math.abs(n.z - o.z) > hit.t + 2) continue;
       const t = rayPerson(o2, d, n.x, n.y, n.z, 0.3, (n.H.height || 1.75) * (n.state === 'sit' ? 0.72 : 1), hit.t - tMin); if (t >= 0) { hit.t = t + tMin; hit.kind = 'body'; hit.npc = n; hit.car = null; hit.n.set(-d.x, 0, -d.z).normalize(); } }
     if (skip !== 'player' && !G.P.car && G.P.ko <= 0) { const t = rayPerson(o2, d, G.P.x, G.P.y, G.P.z, 0.32, 1.78, hit.t - tMin); if (t >= 0) { hit.t = t + tMin; hit.kind = 'body'; hit.player = true; hit.npc = null; hit.car = null; } }
     hit.p = new THREE.Vector3().copy(o).addScaledVector(d, hit.t); return hit; };

@@ -8,11 +8,11 @@ import { turnBone } from './people.js';
 export function makePolice(G) {
   const { scene, W, P } = G, units = [], SMG = WEAPONS.find(w => w.id === 'smg'), PISTOL = WEAPONS.find(w => w.id === 'pistol');
   let spawnT = 0, seenT = 99, losT = 0;
+  const flash = new THREE.PointLight('#ff3030', 0, 24, 2); scene.add(flash);      // one shared light on the nearest patrol car
   const redM = new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 0.3, 0.2), toneMapped: false }), blueM = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.8, 7), toneMapped: false }), offM = new THREE.MeshStandardMaterial({ color: '#333', roughness: 0.4 });
   const BAR_Y = +(new URLSearchParams(location.search).get('bary') || 1.6), BAR_Z = +(new URLSearchParams(location.search).get('barz') || -0.25);
   function decorate(car) {
     const bar = new THREE.Group(), red = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.2), redM), blue = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.2), blueM); red.position.x = -0.24; blue.position.x = 0.24; bar.add(red, blue); bar.position.set(0, BAR_Y, BAR_Z); car.C.body.add(bar); car.bar = { red, blue };
-    const light = new THREE.PointLight('#ff3030', 0, 22, 2); light.position.set(0, BAR_Y + 0.6, BAR_Z); car.C.body.add(light); car.flash = light;
     car.C.T = Object.assign({}, car.C.T, { top: 56, acc: 27, grip: 1.45 }); }
   const target = () => P.car ? { x: P.car.x, z: P.car.z, y: P.car.y, vx: Math.sin(P.car.yaw) * P.car.v, vz: Math.cos(P.car.yaw) * P.car.v, car: P.car } : { x: P.x, z: P.z, y: P.y, vx: P.vx || 0, vz: P.vz || 0, car: null };
   // a spot on a road, out of sight, 90-190 m away
@@ -81,11 +81,14 @@ export function makePolice(G) {
       if (car === P.car) { for (const c of u.cops) { c.unit = null; strays.push(c); } units.splice(units.indexOf(u), 1); continue; }
       if (car.C.dead) { if (!u.cops.length) units.splice(units.indexOf(u), 1); continue; }
       if (d < 80) seen = true;
-      if (!u.cops.length) { drive(u, dt); if (!T.car && d < 24 && Math.abs(car.v) < 3 && P.zone === 'outside' && P.heat > 0.5) deploy(u); else if (T.car && d < 9 && Math.abs(car.v) < 2 && Math.abs(P.car.v) < 1.5 && P.heat > 0.5 && P.heat < 2.5) deploy(u); }
+      if (!u.cops.some(c => c.state !== 'dead')) { if (u.cops.length && !u.left) { u.left = true; } drive(u, dt); if (d < (u.bestD ?? 1e9) - 2) { u.bestD = d; u.noProg = 0; } else u.noProg = (u.noProg || 0) + dt;   // close but not getting closer (a wall, the median)
+        if (!T.car && P.zone === 'outside' && P.heat > 0.5 && ((d < 24 && Math.abs(car.v) < 3) || (d < 70 && u.noProg > 3))) { car.v = 0; u.bestD = 1e9; deploy(u); } else if (T.car && d < 9 && Math.abs(car.v) < 2 && Math.abs(P.car.v) < 1.5 && P.heat > 0.5 && P.heat < 2.5) deploy(u); }
       else { car.v *= 1 - Math.min(1, dt * 3); if (Math.abs(car.v) > 0.05) G.driveCar(car, {}, dt, false); }
-      const on = Math.sin(P.t * 11 + units.indexOf(u)) > 0; car.bar.red.material = on ? redM : offM; car.bar.blue.material = on ? offM : blueM; car.flash.intensity = P.heat > 0.3 ? 30 : 0; car.flash.color.set(on ? '#ff3030' : '#3060ff');
+      const on = Math.sin(P.t * 11 + units.indexOf(u)) > 0; car.bar.red.material = on ? redM : offM; car.bar.blue.material = on ? offM : blueM;
       if (P.heat < 0.3 && d > 70) removeUnit(u); else if (d > 420) removeUnit(u); }
-    for (const u of units) for (const c of u.cops) if (Math.hypot(c.x - T.x, c.z - T.z) < 70) seen = true;
+    { let best = null, bd = 90; for (const u of units) { if (u.car.C.dead) continue; const d = Math.hypot(u.car.x - T.x, u.car.z - T.z); if (d < bd) { bd = d; best = u; } }
+      if (best && P.heat > 0.3) { const on = Math.sin(P.t * 11) > 0; best.car.C.g.localToWorld(flash.position.set(0, BAR_Y + 0.7, BAR_Z)); flash.intensity = 30; flash.color.set(on ? '#ff3030' : '#3060ff'); } else flash.intensity = 0; }
+    for (const u of units) for (const c of u.cops) if (c.state !== 'dead' && Math.hypot(c.x - T.x, c.z - T.z) < 70) seen = true;
     for (const c of strays.slice()) { const d = Math.hypot(c.x - T.x, c.z - T.z); if (d < 70) seen = true; if (P.heat < 0.3 && d > 40 || d > 300) removeCop(c); }
     seenT = seen ? 0 : seenT + dt; P.evading = P.heat > 0.2 && seenT > 4;
     P.heat = Math.max(0, P.heat - dt * (seenT > 4 ? 0.22 : 0.004));

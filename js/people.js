@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rand, pick } from './config.js';
 
 // fam A = 24-clip rig (guns, kicks, strafing), fam B = 11-clip rig (sitting, jumping)
@@ -37,7 +38,22 @@ export async function loadPeople(onProgress) {
       clips[name + '_low'] = new THREE.AnimationClip(name + '_low', c.duration, c.tracks.filter(t => !UPPER.test(t.name))); }
     g.clips = clips; }
   // height of each body, measured once
-  for (const n of names) { const s = DATA[n].scene; s.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(s); DATA[n].h = b.max.y - b.min.y; }
+  for (const n of names) { const s = DATA[n].scene; s.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(s); DATA[n].h = b.max.y - b.min.y; mergeBody(DATA[n]); }
+}
+// one skinned mesh per body (colours baked into the vertices): one draw call per person instead of nine
+const personMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.04, envMapIntensity: 0.6 });
+function mergeBody(g) {
+  const sk = []; g.scene.traverse(o => { if (o.isSkinnedMesh) sk.push(o); }); if (!sk.length) return;
+  const first = sk[0], inv = first.matrixWorld.clone().invert(), parts = [], ranges = {}; let off = 0;
+  for (const m of sk) { const src = m.geometry, geo = new THREE.BufferGeometry(), n = src.attributes.position.count;
+    for (const k of ['position', 'normal', 'skinIndex', 'skinWeight']) geo.setAttribute(k, src.attributes[k].clone());
+    geo.setIndex(src.index ? src.index.clone() : [...Array(n).keys()]);
+    const M = inv.clone().multiply(m.matrixWorld); if (!M.equals(new THREE.Matrix4())) { geo.applyMatrix4(M); }
+    const c = (m.material.color || new THREE.Color(1, 1, 1)), col = new Float32Array(n * 3); for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); (ranges[m.material.name] ||= []).push([off, n]); off += n; parts.push(geo); }
+  const merged = new THREE.SkinnedMesh(mergeGeometries(parts, false), personMat); merged.name = 'body';
+  first.parent.add(merged); merged.position.copy(first.position); merged.quaternion.copy(first.quaternion); merged.scale.copy(first.scale); merged.updateMatrixWorld(true);
+  merged.bind(first.skeleton, first.bindMatrix); for (const m of sk) m.parent.remove(m); g.ranges = ranges;
 }
 
 // a bone helper: rotate a bone about an axis given in world space
@@ -48,16 +64,17 @@ export function makePerson(kind, scene, opts = {}) {
   const K = KINDS[kind], src = DATA[kind], clips = DATA[K.src].clips;
   const model = SkeletonUtils.clone(src.scene), g = new THREE.Group(); g.add(model);
   const H = opts.height || (K.sex === 'f' ? 1.64 + rand() * 0.1 : 1.72 + rand() * 0.12); const k = H / src.h; model.scale.multiplyScalar(k);
-  // materials: own copies so every person can wear their own colours
-  const mats = {}; const meshes = [];
-  model.traverse(o => { if (o.isMesh) { meshes.push(o); o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false;
-    o.material = Array.isArray(o.material) ? o.material.map(m => mats[m.name] ||= m.clone()) : (mats[o.material.name] ||= o.material.clone()); } });
-  for (const m of Object.values(mats)) { m.roughness = Math.max(m.roughness ?? 0.8, 0.55); m.metalness = Math.min(m.metalness ?? 0, 0.1); m.envMapIntensity = 0.6; }
+  // the body shares its shape with everyone of the same kind; only its colours are its own
+  const body = model.getObjectByName('body'), shared = body.geometry, geo = new THREE.BufferGeometry();
+  for (const [k, a] of Object.entries(shared.attributes)) geo.setAttribute(k, k === 'color' ? a.clone() : a); geo.setIndex(shared.index); body.geometry = geo;
+  body.castShadow = false; body.receiveShadow = false; body.computeBoundingSphere(); body.boundingSphere.radius *= 1.8; body.frustumCulled = true;
+  const ranges = src.ranges, colA = geo.attributes.color, _c = new THREE.Color();
+  const paint = (names, c, k = 1) => { _c.set(c).multiplyScalar(k); for (const n of names) for (const [o, cnt] of ranges[n] || []) for (let i = o; i < o + cnt; i++) colA.setXYZ(i, _c.r, _c.g, _c.b); colA.needsUpdate = true; };
+  const has = n => !!ranges[n], meshes = [body], mats = {};
   if (!opts.keepColors) {
-    const skin = opts.skin || pick(SKIN); for (const n of ['Skin', 'Skin_Darker']) if (mats[n]) mats[n].color.set(skin).multiplyScalar(n === 'Skin_Darker' ? 0.85 : 1);
-    const hair = opts.hair || pick(HAIR); for (const n of ['Hair', 'HairBase', 'Hair_Brown', 'Eyebrows']) if (mats[n]) mats[n].color.set(hair);
-    if (mats.Hair_Blond && rand() < 0.6) mats.Hair_Blond.color.set(pick(HAIR));
-    for (const n of K.cloth) if (mats[n] && rand() < 0.75) mats[n].color.set(pick(CLOTH)); }
+    const skin = opts.skin || pick(SKIN); paint(['Skin'], skin); paint(['Skin_Darker'], skin, 0.85);
+    const hair = opts.hair || pick(HAIR); paint(['Hair', 'HairBase', 'Hair_Brown', 'Eyebrows'], hair); if (has('Hair_Blond') && rand() < 0.6) paint(['Hair_Blond'], pick(HAIR));
+    for (const n of K.cloth) if (has(n) && rand() < 0.75) paint([n], pick(CLOTH)); }
   const bone = n => model.getObjectByName(n);
   const B = { hips: bone('Hips'), chest: bone('Chest') || bone('Torso'), neck: bone('Neck'), head: bone('Head'), armR: bone('LowerArmR'), handR: bone('WristR') || bone('PalmR'),
     legL: bone('UpperLegL'), legR: bone('UpperLegR'), kneeL: bone('LowerLegL'), kneeR: bone('LowerLegR') };
@@ -67,14 +84,14 @@ export function makePerson(kind, scene, opts = {}) {
   const act = name => { if (!clips[name]) return null; return actions[name] ||= mixer.clipAction(clips[name]); };
   const P = { g, model, mixer, B, mats, kind, fam: K.fam, sex: K.sex, height: H, cur: null, curUp: null, once: null, t: 0, shadows: false };
   scene.add(g);
-  P.setTop = c => { const m = mats[K.top] || mats.Shirt || mats.White; m && m.color.set(c); };
-  P.setBottom = c => { const m = mats[K.bottom] || mats.Pants || mats.Red_Dark; m && m.color.set(c); };
+  P.setTop = c => paint([[K.top, 'Shirt', 'White'].find(has)].filter(Boolean), c);
+  P.setBottom = c => paint([[K.bottom, 'Pants', 'Red_Dark'].find(has)].filter(Boolean), c);
   P.setShadows = on => { if (on === P.shadows) return; P.shadows = on; for (const m of meshes) m.castShadow = on; };
   // play a full-body clip (or a lower-body clip + an upper-body clip when aiming while moving)
-  P.play = (name, up = null, fade = 0.22, speed = 1, loop = true) => {
+  P.play = (name, up = null, fade = 0.22, speed = 1, loop = true, restart = false) => {
     const a = act(name) || act('Idle'); if (!a) return;
     a.timeScale = speed;
-    if (P.cur !== name) { const prev = P.cur && actions[P.cur === 'getup' ? 'Death' : P.cur]; a.reset(); a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); a.clampWhenFinished = !loop; a.enabled = true; a.setEffectiveWeight(1); a.play();
+    if (P.cur !== name || restart) { const prev = P.cur !== name && P.cur && actions[P.cur === 'getup' ? 'Death' : P.cur]; a.reset(); a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); a.clampWhenFinished = !loop; a.enabled = true; a.setEffectiveWeight(1); a.play();
       if (prev) prev.crossFadeTo(a, fade, false); P.cur = name; }
     const u = up && act(up);
     if (P.curUp !== up) { const prevU = P.curUp && actions[P.curUp]; if (u) { u.reset(); u.enabled = true; u.setEffectiveWeight(1); u.play(); if (prevU) prevU.crossFadeTo(u, fade, false); else u.fadeIn(fade); } else if (prevU) prevU.fadeOut(fade); P.curUp = up; }
@@ -86,7 +103,8 @@ export function makePerson(kind, scene, opts = {}) {
     else if (s.getup) { const a = act('Death'); if (P.cur !== 'getup') { a.timeScale = -1.5; a.paused = false; a.setLoop(THREE.LoopOnce, 1); a.time = Math.min(a.time, a.getClip().duration); a.play(); P.cur = 'getup'; } }
     else if (s.sit) P.play(A ? 'Idle_Neutral' : 'Sitting', null, 0.3);
     else if (s.kick) P.play(A ? 'Kick_Right' : 'Punch', null, 0.08, A ? 1.6 : 1.4, false);
-    else if (s.punch) P.play(A ? 'Punch_Right' : 'Punch', null, 0.08, 1.5, false);
+    else if (s.punch) { const re = s.punchId !== P.lastPunch; P.lastPunch = s.punchId; P.play(A ? (s.punchSide === 'L' ? 'Punch_Left' : 'Punch_Right') : 'Punch', null, 0.06, s.hook ? 1.3 : 1.75, false, re); }
+    else if (s.hit) { const re = s.hitId !== P.lastHit; P.lastHit = s.hitId; P.play(A ? (s.hitId % 2 ? 'HitRecieve' : 'HitRecieve_2') : 'Idle', null, 0.05, 1.5, false, re); }
     else if (s.air && !A) P.play('Jump', null, 0.1, 1.1, false);
     else if (s.aim && A) { // aiming: legs do the moving, arms hold the gun up
       const up = s.shoot ? 'Idle_Gun_Shoot_up' : 'Idle_Gun_Pointing_up';
@@ -108,7 +126,7 @@ export function makePerson(kind, scene, opts = {}) {
     if (s.air && A && B.legL) { const ax = s.right; turnBone(B.legL, ax, -0.6); turnBone(B.kneeL, ax, 0.9); turnBone(B.legR, ax, -0.2); turnBone(B.kneeR, ax, 0.5); }
   };
   P.getupDone = () => P.cur === 'getup' && actions.Death && actions.Death.time <= 0.02;
-  P.dispose = () => { scene.remove(g); mixer.stopAllAction(); for (const m of Object.values(mats)) m.dispose(); };
+  P.dispose = () => { scene.remove(g); mixer.stopAllAction(); mixer.uncacheRoot(model); };
   P.play('Idle', null, 0);
   return P;
 }
