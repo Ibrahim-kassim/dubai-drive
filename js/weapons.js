@@ -53,11 +53,11 @@ export function makeArsenal(G) {
   const box = {};
   function rayCar(o, d, car, tMax) { const c = Math.cos(car.yaw), s = Math.sin(car.yaw), T = car.C.T;
     const ox = o.x - car.x, oz = o.z - car.z, lo = [ox * c - oz * s, o.y - car.y, ox * s + oz * c], ld = [d.x * c - d.z * s, d.y, d.x * s + d.z * c];
-    let tn = 0, tf = tMax, ax = -1, sg = 0; const lim = [[-T.W / 2, T.W / 2], [0.25, 1.42], [-T.L / 2, T.L / 2]];
+    let tn = 0, tf = tMax, ax = -1, sg = 0; const top = Math.min(car.C.roofY || 1.42, 2.1), lim = [[-T.W / 2, T.W / 2], [0.25, top], [-T.L / 2, T.L / 2]];
     for (let k = 0; k < 3; k++) { if (Math.abs(ld[k]) < 1e-9) { if (lo[k] < lim[k][0] || lo[k] > lim[k][1]) return null; continue; }
       let t1 = (lim[k][0] - lo[k]) / ld[k], t2 = (lim[k][1] - lo[k]) / ld[k], si = -1; if (t1 > t2) { [t1, t2] = [t2, t1]; si = 1; } if (t1 > tn) { tn = t1; ax = k; sg = si; } if (t2 < tf) tf = t2; if (tn > tf) return null; }
     if (ax < 0) return null; const ly = lo[1] + ld[1] * tn, lz = lo[2] + ld[2] * tn; const ln = [ax === 0 ? sg : 0, ax === 1 ? sg : 0, ax === 2 ? sg : 0];
-    return { t: tn, n: new THREE.Vector3(ln[0] * c + ln[2] * s, ln[1], -ln[0] * s + ln[2] * c), glass: ly > 0.98 && Math.abs(lz) < T.L * 0.32, local: [lo[0] + ld[0] * tn, lz] }; }
+    return { t: tn, n: new THREE.Vector3(ln[0] * c + ln[2] * s, ln[1], -ln[0] * s + ln[2] * c), glass: ly > top * 0.66 && Math.abs(lz) < T.L * 0.3, local: [lo[0] + ld[0] * tn, lz] }; }
   function rayPerson(o, d, x, y, z, r, h, tMax) { const ox = o.x - x, oz = o.z - z, a = d.x * d.x + d.z * d.z; if (a < 1e-9) return -1; const b = 2 * (ox * d.x + oz * d.z), cc = ox * ox + oz * oz - r * r, D = b * b - 4 * a * cc; if (D < 0) return -1;
     const t = (-b - Math.sqrt(D)) / (2 * a); if (t < 0 || t > tMax) return -1; const yy = o.y + d.y * t; return yy >= y && yy <= y + h ? t : -1; }
   A.trace = (o, d, tMax = 420, skip = null, tMin = 0) => {

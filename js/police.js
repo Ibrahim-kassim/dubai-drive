@@ -8,13 +8,11 @@ import { turnBone } from './people.js';
 export function makePolice(G) {
   const { scene, W, P } = G, units = [], SMG = WEAPONS.find(w => w.id === 'smg'), PISTOL = WEAPONS.find(w => w.id === 'pistol');
   let spawnT = 0, seenT = 99, losT = 0;
-  const sign = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d'); x.fillStyle = '#1f4fbf'; x.fillRect(0, 0, 256, 64); x.fillStyle = '#fff'; x.font = 'bold 40px system-ui'; x.textAlign = 'center'; x.fillText('POLICE', 128, 46); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
   const redM = new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 0.3, 0.2), toneMapped: false }), blueM = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.8, 7), toneMapped: false }), offM = new THREE.MeshStandardMaterial({ color: '#333', roughness: 0.4 });
+  const BAR_Y = +(new URLSearchParams(location.search).get('bary') || 1.6), BAR_Z = +(new URLSearchParams(location.search).get('barz') || -0.25);
   function decorate(car) {
-    const bar = new THREE.Group(), red = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.26), redM), blue = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.26), blueM); red.position.x = -0.27; blue.position.x = 0.27; bar.add(red, blue); bar.position.set(0, 1.52, -0.3); car.C.body.add(bar); car.bar = { red, blue };
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(car.C.T.W + 0.02, 0.18, car.C.T.L * 0.7), new THREE.MeshStandardMaterial({ color: '#1f4fbf', roughness: 0.5 })); stripe.position.set(0, 0.7, 0); car.C.body.add(stripe);
-    for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.35), new THREE.MeshBasicMaterial({ map: sign })); p.position.set(s * (car.C.T.W / 2 + 0.03), 0.7, 0); p.rotation.y = s * Math.PI / 2; car.C.body.add(p); }
-    const light = new THREE.PointLight('#ff3030', 0, 22, 2); light.position.set(0, 2.2, -0.3); car.C.body.add(light); car.flash = light;
+    const bar = new THREE.Group(), red = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.2), redM), blue = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.2), blueM); red.position.x = -0.24; blue.position.x = 0.24; bar.add(red, blue); bar.position.set(0, BAR_Y, BAR_Z); car.C.body.add(bar); car.bar = { red, blue };
+    const light = new THREE.PointLight('#ff3030', 0, 22, 2); light.position.set(0, BAR_Y + 0.6, BAR_Z); car.C.body.add(light); car.flash = light;
     car.C.T = Object.assign({}, car.C.T, { top: 56, acc: 27, grip: 1.45 }); }
   const target = () => P.car ? { x: P.car.x, z: P.car.z, y: P.car.y, vx: Math.sin(P.car.yaw) * P.car.v, vz: Math.cos(P.car.yaw) * P.car.v, car: P.car } : { x: P.x, z: P.z, y: P.y, vx: P.vx || 0, vz: P.vz || 0, car: null };
   // a spot on a road, out of sight, 90-190 m away
@@ -27,7 +25,7 @@ export function makePolice(G) {
       const cam = G.camera, toX = x - cam.position.x, toZ = z - cam.position.z, f = new THREE.Vector3(); cam.getWorldDirection(f); if (k < 25 && (toX * f.x + toZ * f.z) / Math.hypot(toX, toZ) > 0.5) continue;
       return { x, z, yaw }; }
     return null; }
-  function spawn() { const t = target(), s = roadSpot(t.x, t.z); if (!s) return; const car = G.addCar('sedan', '#f4f6f8', s.x, s.z, s.yaw); car.police = true; decorate(car);
+  function spawn() { const t = target(), s = roadSpot(t.x, t.z); if (!s) return; const car = G.addCar('police', null, s.x, s.z, s.yaw); car.police = true; decorate(car);
     units.push({ car, cops: [], stuck: 0, rev: 0, revTurn: 0 }); }
   function removeUnit(u) { for (const c of u.cops.slice()) removeCop(c); if (!u.car.C.dead && u.car !== P.car) { scene.remove(u.car.C.g); G.cars.splice(G.cars.indexOf(u.car), 1); } units.splice(units.indexOf(u), 1); }
   const strays = [];

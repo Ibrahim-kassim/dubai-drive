@@ -7,7 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { TAU, clamp, lerp, wrapA, rand, pick, LAKE_R, RING_R, RING_W, LANE, MED, BLVD, CROSS, STUNT, DECK_Y, MALL } from './config.js';
 import { buildWorld } from './world.js';
 import { loadPeople, makePerson, randomWalker, SITTERS } from './people.js';
-import { makeCar, damageCar, updateCarFx, wreck, randomType, TYPES } from './cars.js';
+import { makeCar, damageCar, updateCarFx, wreck, randomType, loadCars, setCarNight, updateDebris } from './cars.js';
 import { initAudio, sfx, setListener, makeFx, AU } from './fx.js';
 import { loadGuns, makeArsenal, holdGun, WEAPONS } from './weapons.js';
 import { makePolice } from './police.js';
@@ -34,7 +34,7 @@ initAudio();
 // loading the people and guns (shown on the start screen)
 const setLoad = k => { const el = $('load'); if (el) el.textContent = k >= 1 ? '' : `Loading… ${Math.round(k * 100)}%`; };
 setLoad(0.02);
-await Promise.all([loadPeople(k => setLoad(k * 0.9)), loadGuns()]); setLoad(1);
+{ let a = 0, b = 0; const show = () => setLoad(a * 0.6 + b * 0.38); await Promise.all([loadPeople(k => { a = k; show(); }), loadCars(k => { b = k; show(); }), loadGuns()]); setLoad(1); }
 
 let envRT = null;
 function applyTime() {
@@ -46,7 +46,7 @@ function applyTime() {
   const pm = new THREE.PMREMGenerator(renderer), es = new THREE.Scene(); es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), W.sky.material));
   if (envRT) envRT.dispose(); envRT = pm.fromScene(es, 0.02, 0.1, 200); pm.dispose(); scene.environment = envRT.texture; scene.environmentIntensity = NIGHT ? 0.5 : 0.85;
   for (const m of W.NIGHTMATS) m.emissiveIntensity = NIGHT ? m.userData.night : m.userData.day; for (const o of W.NIGHTONLY) o.visible = NIGHT;
-  $('bt').textContent = NIGHT ? '☀' : '☾';
+  setCarNight(NIGHT); $('bt').textContent = NIGHT ? '☀' : '☾';
 }
 
 // ---------- synth engine + siren (recorded sounds live in fx.js) ----------
@@ -71,8 +71,8 @@ const view = { yaw: P.yaw, pitch: -0.12, carOff: 0, carPitch: 0, idle: 9, drag: 
 // ---------- cars ----------
 const cars = [];
 function addCar(type, color, x, z, yaw, ai = null) { const C = makeCar(scene, type, color); const car = { C, x, y: 0, z, yaw, v: 0, vy: 0, steer: 0, air: false, slope: 0, ai, r: C.T.L * 0.42, police: false, hitCool: 0 }; cars.push(car); return car; }
-const starter = addCar('super', '#d7263d', 12.2, -408, 0);
-[['muscle', '#f2b705'], ['super', '#f5c400'], ['sedan', '#e9ecef'], ['suv', '#16181d'], ['taxi', null], ['muscle', '#1c1d21']].forEach(([t, c], i) => addCar(t, c, MALL.x1 + 26, MALL.z0 + 6 + i * 13, -Math.PI / 2));
+const starter = addCar('super:f40', '#d7263d', 12.2, -408, 0);
+[['muscle:camaro', '#f2b705'], ['super:gtr', '#1f4fbf'], ['sedan:rolls', '#1d1f24'], ['suv:rangerover', null], ['taxi', null], ['muscle:challenger', '#1c1d21']].forEach(([t, c], i) => addCar(t, c, MALL.x1 + 26, MALL.z0 + 6 + i * 13, -Math.PI / 2));
 for (let k = 0; k < (MOBILE ? 22 : 34); k++) { const kind = rand(), ai = { v0: 11 + rand() * 6 };
   if (kind < 0.36) { ai.lane = 'ring'; ai.r = RING_R + (rand() < 0.5 ? -1 : 1) * (LANE * 0.5 + (rand() < 0.5 ? 0 : LANE)); ai.u = rand() * TAU; }
   else if (kind < 0.78) { ai.lane = 'blvd'; ai.side = rand() < 0.5 ? -1 : 1; ai.k = rand() * 3 | 0; ai.u = 240 + rand() * 640; }
@@ -208,7 +208,7 @@ function readInput() { const I = { up: keys.ArrowUp || keys.KeyW, down: keys.Arr
 
 // ---------- update ----------
 function update(I, dt) {
-  P.t += dt; W.fountainAt(P.t); W.updatePalms(dt);
+  P.t += dt; W.fountainAt(P.t); W.updatePalms(dt); updateDebris(dt, floorAt);
   if (I.night) { NIGHT = !NIGHT; applyTime(); }
   // weapons: pick, aim, reload
   if (!P.car) { if (I.weapon) arsenal.select(arsenal.slot + 1); if (I.cycle) arsenal.select(arsenal.slot + Math.sign(I.cycle)); if (I.slot != null) arsenal.select(I.slot);
@@ -229,7 +229,7 @@ function update(I, dt) {
   if (!P.car && P.ko <= 0 && P.bustT <= 0) { const door = W.doors.find(d => Math.abs(d.y - P.y) < 3 && Math.hypot(d.x - P.x, d.z - P.z) < d.r);
     const car = P.zone === 'outside' ? nearestCar(P.x, P.z, 3.4) : null;
     if (door) { prompt = door.label; if (I.action) { fadeT = 0.5; fadeTo = door.to; burst(0.3, 500, 0.1); } }
-    else if (car) { prompt = ['Get in · ' + TYPES[car.C.type].name + (car.police ? ' (police)' : ''), 'اركب']; if (I.action) enterCar(car); }
+    else if (car) { prompt = ['Get in · ' + car.C.name, 'اركب']; if (I.action) enterCar(car); }
     const n = nearestNPC(P.x, P.z, 2.6); if (n && !prompt && n.role !== 'police') prompt = ['T · Talk', 'T · احكي معه'];
     if (I.talk && n && n.role !== 'police') talkTo(n);
     const melee = I.hit || (!armed && I.shoot && !MOBILE);
@@ -307,7 +307,7 @@ function driveCar(car, I, dt, isPlayer) {
   if (!car.air) { const h0 = W.groundH(car.x, car.z), h1 = W.groundH(nx, nz);
     if (h0 > 0.5 && h1 < h0 - 0.5) { car.air = true; car.vy = car.slope * Math.abs(car.v) * 1.05; burst(0.5, 400, 0.22); }
     else if (!W.blocked(nx, nz, T.W * 0.5, h1)) { car.slope = (h1 - h0) / Math.max(0.01, Math.hypot(nx - car.x, nz - car.z)); car.x = nx; car.z = nz; car.y = h1; }
-    else { const hitV = Math.abs(car.v); if (hitV > 6) { damageCar(car.C, 0, Math.sign(car.v) * T.L / 2, hitV / 30); shake = Math.max(shake, isPlayer ? hitV / 60 : 0); sfx('crash', { pos: car.C.g.position, vol: Math.min(1.2, hitV / 25), ref: 12 }); } car.v *= -0.3; } }
+    else { const hitV = Math.abs(car.v); if (hitV > 6) { damageCar(car.C, 0, Math.sign(car.v) * T.L / 2, hitV / 30); if (hitV > 12) { const q = { x: car.x + fx0 * T.L * 0.5 * Math.sign(car.v), y: 0.8, z: car.z + fz0 * T.L * 0.5 * Math.sign(car.v) }; fx.B.chunks(q, hitV / 2 | 0, [car.C.paintColor.r, car.C.paintColor.g, car.C.paintColor.b], 3, 0.05); fx.B.shards(q, hitV | 0, { x: -fx0, y: 1, z: -fz0 }); } shake = Math.max(shake, isPlayer ? hitV / 60 : 0); sfx('crash', { pos: car.C.g.position, vol: Math.min(1.2, hitV / 25), ref: 12 }); } car.v *= -0.3; } }
   if (car.air) { car.vy -= 15 * dt; const ny = car.y + car.vy * dt; if (!W.blocked(nx, nz, T.W * 0.5, ny)) { car.x = nx; car.z = nz; } else car.v *= -0.2; car.y = ny;
     const floor = W.inPool(car.x, car.z) ? 0.1 : W.groundH(car.x, car.z);
     if (car.y <= floor) { car.y = floor; car.air = false; car.vy = 0; car.slope = 0; if (W.inPool(car.x, car.z)) { car.splash = 2.2; car.v = 0; sfx('splash', { vol: 1, rate: 0.6 }); fx.B.splash(car.C.g.position, 60); } else { sfx('crash', { vol: 0.5, rate: 0.8 }); damageCar(car.C, 0, 0, 0.05); } } }
@@ -327,7 +327,8 @@ function collideCars(dt) {
     if (rel > 1.5 && a.hitCool <= 0 && b.hitCool <= 0) { const power = rel / 28;
       { const [lx, lz] = toLocal(a, b.x, b.z); damageCar(a.C, lx * 0.6, lz * 0.6, power); } { const [lx, lz] = toLocal(b, a.x, a.z); damageCar(b.C, lx * 0.6, lz * 0.6, power); }
       a.v *= 0.35; if (b.ai) { b.ai = null; } b.v = Math.sign(bfx * nx + bfz * nz || 1) * rel * 0.5; b.yaw += (rand() - 0.5) * 0.6; a.hitCool = b.hitCool = 0.4;
-      sfx('crash', { pos: a.C.g.position, vol: Math.min(1.3, 0.3 + power * 1.5), ref: 14 }); fx.B.sparks({ x: (a.x + b.x) / 2, y: 0.7, z: (a.z + b.z) / 2 }, 8 + power * 20 | 0);
+      const hp = { x: (a.x + b.x) / 2, y: 0.7, z: (a.z + b.z) / 2 }; sfx('crash', { pos: a.C.g.position, vol: Math.min(1.3, 0.3 + power * 1.5), ref: 14 }); fx.B.sparks(hp, 8 + power * 20 | 0);
+      if (power > 0.25) { for (const c of [a, b]) fx.B.chunks(hp, 4 + power * 10 | 0, [c.C.paintColor.r, c.C.paintColor.g, c.C.paintColor.b], 3, 0.05); fx.B.shards(hp, 6 + power * 12 | 0, { x: 0, y: 1, z: 0 }); }
       if (a === P.car || b === P.car) { shake = Math.max(shake, power * 0.8); P.heat = Math.min(5, P.heat + ((a.police || b.police) ? 0.6 : 0.3)); } } }
   for (const c of cars) c.hitCool -= dt;
 }
@@ -472,7 +473,7 @@ if (MOBILE && !REC) { $('touch').style.display = 'block'; $('help').style.displa
 
 // ---------- API for recording + tests ----------
 window.GAME = {
-  P, cars, npcs, starter, view, arsenal, police, W, camera, fx,
+  P, cars, npcs, starter, view, arsenal, police, W, camera, fx, addCar,
   player, playerChest: () => ({ cur: player.cur, up: player.curUp, q: player.B.chest.quaternion.toArray().map(v => +v.toFixed(2)), acts: player.mixer._actions.filter(a => a.isRunning() && a.getEffectiveWeight() > 0.01).map(a => a.getClip().name + ':' + a.getEffectiveWeight().toFixed(2)) }),
   reset(o = {}) { if (o.night !== undefined && o.night !== NIGHT) { NIGHT = o.night; applyTime(); } if (o.player) Object.assign(P, o.player); camInit = false; camYaw = P.car ? P.car.yaw : P.yaw; carCamYaw = camYaw; view.yaw = P.yaw; },
   enter(car) { enterCar(car || starter); camInit = false; },
