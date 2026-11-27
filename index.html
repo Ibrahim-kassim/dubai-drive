@@ -8,7 +8,17 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:syste
 #hud{position:absolute;inset:0;pointer-events:none;color:#fff;text-shadow:0 3px 12px rgba(0,0,0,.6)}
 #logo{position:absolute;left:4%;top:3.5%;font-weight:900;letter-spacing:.18em}#logo span{color:#ffc65c}
 #money{position:absolute;right:4%;bottom:4%;font-weight:900;color:#8ef0a7;font-variant-numeric:tabular-nums}
-#heat{position:absolute;right:4%;bottom:calc(4% + 1.4em);letter-spacing:.1em}
+#stars{position:absolute;right:4%;font-weight:900;letter-spacing:.08em}#stars b{color:rgba(255,255,255,.22)}#stars b.on{color:#fff;text-shadow:0 0 14px rgba(255,190,70,.9)}#stars b.off{color:rgba(255,255,255,.5)}
+#wpn{position:absolute;right:4%;bottom:calc(4% + 1.9em);text-align:right;font-weight:800;line-height:1.05}#wpn b{font-size:1.9em;font-variant-numeric:tabular-nums}#wpn small{opacity:.7}
+#cross{position:absolute;left:50%;top:50%;width:0;height:0;display:none;--g:8px}#cross i{position:absolute;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.55)}
+#cross .t,#cross .b{width:2px;height:9px;left:-1px}#cross .t{bottom:var(--g)}#cross .b{top:var(--g)}#cross .l,#cross .r{height:2px;width:9px;top:-1px}#cross .l{right:var(--g)}#cross .r{left:var(--g)}#cross .d{width:2px;height:2px;left:-1px;top:-1px}
+#cross .x{display:none;position:absolute;left:-14px;top:-14px;width:28px;height:28px}#cross .x:before,#cross .x:after{content:'';position:absolute;left:13px;top:0;width:2px;height:28px;background:#fff;box-shadow:0 0 3px #000;transform:rotate(45deg)}#cross .x:after{transform:rotate(-45deg)}#cross.hit .x{display:block}
+#scope{position:absolute;inset:0;display:none;background:radial-gradient(circle at 50% 50%,rgba(0,0,0,0) 0,rgba(0,0,0,0) 39vmin,rgba(10,20,30,.55) 40vmin,#000 40.6vmin)}#scope i{position:absolute;background:#000}
+#scope .h{left:0;right:0;top:50%;height:2px;margin-top:-1px}#scope .v{top:0;bottom:0;left:50%;width:2px;margin-left:-1px}#scope .hc{left:calc(50% - 39vmin);width:30vmin;top:50%;height:6px;margin-top:-3px}#scope .hc2{right:calc(50% - 39vmin);width:30vmin;top:50%;height:6px;margin-top:-3px}#scope .vc{top:calc(50% + 9vmin);height:30vmin;left:50%;width:6px;margin-left:-3px}
+#scope .dot{left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#e0262a!important}#scope .m{width:5px;height:5px;border-radius:50%;margin:-2.5px}
+#dmg{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 52%,rgba(160,0,0,.8) 100%)}
+#lockhint{position:absolute;left:50%;top:44%;transform:translateX(-50%);display:none;font-weight:800;font-size:16px;background:rgba(0,0,0,.55);padding:10px 18px;border-radius:12px;text-align:center}#lockhint span{color:#ffc65c}
+#load{margin-top:12px;font-weight:800;color:#ffc65c;min-height:1.2em}
 #spd{position:absolute;left:4%;bottom:4%;line-height:.9}
 #spd b{display:block;font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:-.04em}
 #spd i{font-style:normal;font-weight:800;opacity:.85;letter-spacing:.12em}
@@ -29,6 +39,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:syste
 #bl{left:3%;bottom:6%}#br{left:calc(3% + 72px);bottom:6%}#bt{left:3%;bottom:calc(6% + 74px);width:48px!important;height:48px!important;font-size:17px!important}
 #bu{right:3%;bottom:calc(6% + 74px)}#bd{right:3%;bottom:6%}#be{right:calc(3% + 76px);bottom:6%;background:rgba(255,198,92,.3)!important}#bn{right:calc(3% + 76px);bottom:calc(6% + 74px);background:rgba(255,106,42,.3)!important}
 #bj{right:calc(3% + 152px);bottom:6%}#bh{right:calc(3% + 152px);bottom:calc(6% + 74px)}#bk{right:3%;bottom:calc(6% + 148px);width:52px!important;height:52px!important;font-size:18px!important}
+#ba{right:calc(3% + 210px);bottom:calc(6% + 148px);width:52px!important;height:52px!important;font-size:18px!important}
 #bg{right:calc(3% + 70px);bottom:calc(6% + 148px);width:52px!important;height:52px!important;font-size:18px!important}#bs{right:calc(3% + 140px);bottom:calc(6% + 148px);width:52px!important;height:52px!important;font-size:18px!important;background:rgba(255,60,60,.3)!important}
 #start{position:absolute;inset:0;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,rgba(0,0,0,.3),rgba(0,0,0,.8));color:#fff;text-align:center;cursor:pointer;padding:16px}
 #start h1{margin:0;font-size:clamp(36px,9vw,72px);letter-spacing:.16em;font-weight:900}#start h1 span{color:#ffc65c}
@@ -40,16 +51,18 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:syste
 <canvas id="c"></canvas>
 <div id="hud"><div id="logo">DUBAI <span>DRIVE</span></div><canvas id="map"></canvas>
   <div id="spd"><b id="kmh">0</b><i id="unit">KM/H</i><div id="bars"><div><div id="hp"></div></div><div><div id="nfill"></div></div><div id="carhp"><div id="chp"></div></div></div></div>
-  <div id="heat"></div><div id="money">500 AED</div>
+  <div id="stars"></div><div id="wpn"></div><div id="money">500 AED</div>
+  <div id="cross"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="d"></i><b class="x"></b></div>
+  <div id="lockhint">Click to look and aim with the mouse<br><span>اضغط على الشاشة لتتحكم بالماوس</span></div>
   <div id="bubbles"></div><div id="prompt"></div><div id="msg"></div>
-  <div id="help">WASD move · Shift sprint/nitro · Space jump/brake · E car/door · F kick · T talk · Q weapon · click/J shoot · N night · right-drag look</div></div>
-<div id="fade"></div><div id="flash"></div>
+  <div id="help">Mouse look · WASD move · Shift sprint/nitro · Space jump/brake · E car/door · F kick · T talk · 1-6 / Q / wheel weapon · left click shoot · right click aim/scope · R reload · N night · Esc mouse</div></div>
+<div id="scope"><i class="h"></i><i class="v"></i><i class="hc"></i><i class="hc2"></i><i class="vc"></i><i class="dot"></i><i class="m" style="left:calc(50% + -9.0vmin);top:50%"></i><i class="m" style="left:50%;top:calc(50% + -9.0vmin)"></i><i class="m" style="left:calc(50% + -4.5vmin);top:50%"></i><i class="m" style="left:50%;top:calc(50% + -4.5vmin)"></i><i class="m" style="left:calc(50% + 4.5vmin);top:50%"></i><i class="m" style="left:50%;top:calc(50% + 4.5vmin)"></i><i class="m" style="left:calc(50% + 9.0vmin);top:50%"></i><i class="m" style="left:50%;top:calc(50% + 9.0vmin)"></i></div><div id="dmg"></div><div id="fade"></div><div id="flash"></div>
 <div id="touch"><button id="bl">◀</button><button id="br">▶</button><button id="bu">▲</button><button id="bd">▼</button><button id="be">E</button><button id="bn">🔥</button><button id="bt">☾</button>
-  <button id="bj">⤒</button><button id="bh">🦵</button><button id="bk">💬</button><button id="bg">🔫</button><button id="bs">💥</button></div>
+  <button id="bj">⤒</button><button id="bh">🦵</button><button id="bk">💬</button><button id="bg">🔫</button><button id="bs">💥</button><button id="ba">🎯</button></div>
 <div id="start"><div><h1>DUBAI <span>DRIVE</span></h1>
   <p>Walk around, take any car, go up the tallest tower, shop at the mall, talk to people… or cause trouble and get chased.<br>تمشّى، خود أي سيارة، اطلع على قمة البرج، تسوّق بالمول، احكي مع الناس… أو اعمل مشاكل وخلّي الشرطة تلحقك.</p>
-  <p id="keys">WASD · Shift sprint/nitro · Space jump · E car/door · F kick · T talk · Q weapon · click shoot · N night</p>
-  <div class="go">PLAY · العب</div><small>An original game built with Claude · Not affiliated with any other game or company</small></div></div>
+  <p id="keys">Mouse aim · WASD · Shift sprint · Space jump · E car/door · F kick · T talk · 1-6 weapons · right click aim / scope · left click shoot · R reload · N night</p>
+  <div class="go">PLAY · العب</div><div id="load">Loading…</div><small>An original game built with Claude · Not affiliated with any other game or company · People and guns: Quaternius (CC0) · Sounds made with earshot</small></div></div>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
 <script type="module" src="./js/main.js"></script>
 </body></html>
